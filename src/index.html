@@ -92,12 +92,12 @@ input,textarea,select{background:rgba(255,255,255,.06);border:1px solid rgba(255
   <div class="homebar">
     <div><h1>👑 Muse画布大王</h1><div class="sub">Windows 桌面版 · 无限画布 / 短剧工作室 / Agent / 待发布</div></div>
     <div style="display:flex;gap:10px">
-      <button class="pink" id="homePublish" style="padding:12px 20px;font-size:15px">待发布<span class="badge" id="homePubBadge">0</span></button>
+      <span class="authBox"></span><button class="pink" id="homePublish" style="padding:12px 20px;font-size:15px">待发布<span class="badge" id="homePubBadge">0</span></button>
       <button class="gold" id="newCanvas" style="padding:12px 20px;font-size:15px">+ 新建画布</button>
     </div>
   </div>
   <div class="cards" id="cards"></div>
-  <p style="color:#64748b;font-size:12px;margin-top:26px;line-height:1.7">说明：桌面版数据保存在本机。生成接口待接入卡密 API——「立即生成」会保存提示词并明确提示，不会假生成；待发布只做队列与文案，不会假发布。真生成请用 Muse 里的私有画布。</p>
+  <p style="color:#64748b;font-size:12px;margin-top:26px;line-height:1.7">说明：桌面版数据保存在本机。已接卡密积分后端（api.chengshuting.eu.cc）——顶部卡密登录后显示档位与积分，「立即生成」走后端扣分，生成接口待接入时如实提示不扣分，不会假生成；待发布只做队列与文案，不会假发布。真生成请用 Muse 里的私有画布。</p>
 </div>
 
 <div id="app">
@@ -112,7 +112,7 @@ input,textarea,select{background:rgba(255,255,255,.06);border:1px solid rgba(255
     <button id="btnOrganize">一键整理</button>
     <button id="btnUndoOrg" style="display:none">撤销整理</button>
     <button id="btnLines">连线 开</button>
-    <button id="btnQuota">额度</button>
+    <button id="btnQuota">积分/定价</button><span class="authBox"></span>
     <button id="btnAll">全部</button>
     <button id="btnPending">待确认<span class="badge" id="pendBadge">0</span></button>
     <button id="btnConfirmed">已确认<span class="badge" id="confBadge">0</span></button>

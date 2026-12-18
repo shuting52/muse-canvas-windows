@@ -193,12 +193,23 @@ ah.setAttribute('cx',b.x2+5000);ah.setAttribute('cy',b.y2+5000);ah.setAttribute(
 svg.appendChild(ah);
 });
 }
-function fakeGen(n){
+async function fakeGen(n){
 const p=$('#genPrompt').value.trim();
 if(p){n.content=p;$('#genPrompt').value='';}
+n.genParams={model:DB.settings.model,res:DB.settings.res,dur:DB.settings.dur,counts:genCounts(n.id)};
 cur().updated=Date.now();save();render();
-n.genParams={model:DB.settings.model,res:DB.settings.res,dur:DB.settings.dur,counts:genCounts(n.id)};save();render();
-toast('生成接口待接入卡密 API：已按 '+DB.settings.model+' / '+DB.settings.res+' / '+DB.settings.dur+' 保存到节点「'+n.title+'」（参考图 '+n.genParams.counts.img+'/10 · 参考视频 '+n.genParams.counts.vid+'），桌面版不会假生成。',6200);
+if(!AUTH||!AUTH.token){toast('请先卡密登录再生成（提示词已保存到节点）',5200);openLogin();return;}
+const typeMap={image:'image',video:'video',audio:'audio',text:'text',script:'text',config:({'图片':'image','视频':'video','音频':'audio','文本':'text'}[$('#genKind').value]||'image'),compose:'video'};
+const type=typeMap[n.type]||'image';
+toast('正在提交生成到卡密后端…');
+try{
+ const{status,data}=await api('/api/generate',{method:'POST',body:{type,prompt:n.content||'',text:n.content||'',duration:parseInt(DB.settings.dur)||10,resolution:String(DB.settings.res||'720P').toLowerCase(),aspect_ratio:$('#genAspect').value,count:1}});
+ if(data.balance!=null){AUTH.balance=data.balance;saveAuth();}
+ if(data.ok){n.taskId=data.task_id;n.genStatus=data.status;const url=data.result&&(data.result.url||data.result.image_url||data.result.video_url);if(url)n.media=url;save();render();toast('生成已提交：扣 '+data.points+' 积分，状态 '+data.status+'，任务 '+String(data.task_id).slice(0,8));refreshBalance(false);}
+ else if(data.code==='provider_not_configured'||status===503){toast('生成接口待接入：未扣分，余额 '+(data.balance!=null?data.balance:AUTH.balance)+' 积分。提示词已保存到节点「'+n.title+'」。',6200);}
+ else if(status===401){AUTH=null;saveAuth();toast('登录已失效，请重新卡密登录');openLogin();}
+ else toast('生成失败：'+(data.error||status)+(data.need?'（需 '+data.need+' 积分，余额 '+data.balance+'）':''),6200);
+}catch(e){toast('连不上卡密后端，生成未提交、未扣分，请检查网络',6200);}
 }
 function addNode(type,x,y,title,content){
 const n={id:uid(),type,title:title||(TYPES[type].n+'节点'),content:content||'',x:x||(200-view.x)/view.k,y:y||(160-view.y)/view.k,review:'pending',version:'R01',media:''};
@@ -309,13 +320,7 @@ $('#btnUndoOrg').onclick=()=>{
 if(undoOrg)undoOrg.forEach(p=>{const n=node(p.id);if(n){n.x=p.x;n.y=p.y;}});
 undoOrg=null;$('#btnUndoOrg').style.display='none';save();render();
 };
-$('#btnQuota').onclick=()=>{
-const c=cur(),v=c.nodes.filter(n=>n.type==='video').length,im=c.nodes.filter(n=>n.type==='image').length;
-openSheet('<h2>额度</h2><div class="hint">Muse 不公开视频额度确切余额，桌面版不编造剩余条数。以下为本画布节点统计；真生成与额度状态请看 Muse 私有画布的额度面板（近7天真实生成记录、撞墙状态）。</div>'+
-'<div class="row"><div class="grow">视频节点</div><b>'+v+'</b></div><div class="row"><div class="grow">图片节点</div><b>'+im+'</b></div>'+
-'<div class="row"><div class="grow">待发布条目</div><b>'+DB.publish.length+'</b></div>'+
-'<button onclick="document.querySelector(\'#modal\').classList.remove(\'open\')">关闭</button>');
-};
+$('#btnQuota').onclick=async()=>{if(AUTH)await refreshBalance(false);openPricing();};
 function reviewList(kind){
 const list=cur().nodes.filter(n=>n.review===kind);
 openSheet('<h2>'+(kind==='pending'?'待确认':'已确认')+'（'+list.length+'）</h2><div class="hint">点击定位到节点；可单条确认/弃用，或批量确认。</div>'+
@@ -330,7 +335,7 @@ $('#closeSheetBtn').onclick=closeSheet;
 $('#btnPending').onclick=()=>reviewList('pending');
 $('#btnConfirmed').onclick=()=>reviewList('confirmed');
 $('#btnStudio').onclick=()=>{
-openSheet('<h2>🎬 短剧工作室</h2><div class="hint">流水线：剧本大纲 → 资产区三视图锁脸 → 分镜表 → 逐镜分镜图（按三视图生成）→ 镜头视频 → 配音 → 时间线合成。桌面版先建结构，生成接口待接入卡密 API。</div>'+
+openSheet('<h2>🎬 短剧工作室</h2><div class="hint">流水线：剧本大纲 → 资产区三视图锁脸 → 分镜表 → 逐镜分镜图（按三视图生成）→ 镜头视频 → 配音 → 时间线合成。桌面版先建结构，生成走卡密后端（生成接口待接入时不扣分）。</div>'+
 '<label>一句话想法</label><textarea id="studioIdea" style="width:100%;min-height:70px;margin:8px 0" placeholder="如：女主重生回1980年重启荒废工厂…"></textarea>'+
 '<label>集数</label> <input id="studioEps" type="number" value="1" min="1" max="100" style="width:80px"> '+
 '<button class="gold" id="studioGo">建短剧结构</button> <button id="closeSheetBtn">关闭</button>');
@@ -357,7 +362,7 @@ const created=addNode(kind,null,null,$('#genKind').value+'节点',$('#genPrompt'
 $('#genPrompt').value='';fakeGen(created);
 };
 /* agent */
-function openAgent(){$('#agent').classList.add('open');if(!$('#chat').children.length)addMsg('ai','我是 Agent。桌面版可以帮你建节点、整理画布、写发布文案；生成接口待接入卡密 API，不会假生成。点技能或直接下令。');}
+function openAgent(){$('#agent').classList.add('open');if(!$('#chat').children.length)addMsg('ai','我是 Agent。桌面版可以帮你建节点、整理画布、写发布文案；生成走卡密后端（生成接口待接入时不扣分），不会假生成。点技能或直接下令。');}
 $('#btnAgent').onclick=openAgent;
 $('#agentClose').onclick=()=>$('#agent').classList.remove('open');
 SKILLS.forEach(s=>{const b=document.createElement('button');b.textContent=s;b.onclick=()=>{$('#agentInput').value=s+' ';$('#agentInput').focus();};$('#skills').appendChild(b);});
@@ -376,11 +381,11 @@ const d=addNode('image',a.x+1020,a.y,'第1集·镜01分镜图','按三视图生�
 const e=addNode('video',a.x+1360,a.y,'第1集·镜01','分镜图首帧+三视图锁脸。');
 [[a,c],[b,d],[c,d],[d,e],[b,e]].forEach(([x,y])=>cur().edges.push({id:uid(),from:x.id,to:y.id}));
 save();render();fit();
-addMsg('ai','已建短剧流水线：梗概→三视图→分镜表→分镜图→镜头。生成接口待接入卡密 API，提示词已存节点，真生成请用 Muse 私有画布。');
+addMsg('ai','已建短剧流水线：梗概→三视图→分镜表→分镜图→镜头。生成走卡密后端（生成接口待接入时不扣分），提示词已存节点，真生成请用 Muse 私有画布。');
 return;
 }
 addNode('text',null,null,'Agent 任务',v);
-addMsg('ai','已把任务建成节点并保存。桌面版生成接口待接入卡密 API，不会假生成。');
+addMsg('ai','已把任务建成节点并保存。桌面版生成走卡密后端（生成接口待接入时不扣分），不会假生成。');
 }
 /* publish */
 function addPublish(n){
@@ -437,4 +442,38 @@ if((e.key==='Delete'||e.key==='Backspace')&&sel&&!/TEXTAREA|INPUT/.test(document
 cur().nodes=cur().nodes.filter(v=>v.id!==sel);cur().edges=cur().edges.filter(v=>v.from!==sel&&v.to!==sel);sel=null;save();render();
 }
 });
+
+/* v0.5: 卡密积分后端 */
+const API_BASE='https://api.chengshuting.eu.cc';
+function machineId(){let m=localStorage.getItem('muse-machine-id');if(!m){m=(crypto.randomUUID?crypto.randomUUID():'m'+Date.now().toString(36)+Math.random().toString(36).slice(2));localStorage.setItem('muse-machine-id',m);}return m;}
+let AUTH=null;try{AUTH=JSON.parse(localStorage.getItem('muse-canvas-auth')||'null')}catch(e){AUTH=null}
+function saveAuth(){if(AUTH)localStorage.setItem('muse-canvas-auth',JSON.stringify(AUTH));else localStorage.removeItem('muse-canvas-auth');renderAuth();}
+async function api(path,opts){opts=opts||{};const r=await fetch(API_BASE+path,{method:opts.method||'GET',headers:{'content-type':'application/json',...(AUTH&&AUTH.token?{authorization:'Bearer '+AUTH.token}:{})},body:opts.body?JSON.stringify(opts.body):undefined});const d=await r.json().catch(()=>({ok:false,error:'后端返回异常'}));return{status:r.status,data:d};}
+function renderAuth(){document.querySelectorAll('.authBox').forEach(box=>{
+ if(AUTH&&AUTH.token){box.innerHTML='<span style="font-size:13px;background:rgba(212,175,55,.15);border:1px solid rgba(212,175,55,.5);padding:7px 12px;border-radius:10px">💳 '+esc(AUTH.tier||'已登录')+' · 积分 <b>'+(AUTH.balance==null?'—':AUTH.balance)+'</b></span> <button data-auth="refresh">刷新余额</button> <button data-auth="logout">退出登录</button>';}
+ else box.innerHTML='<button class="gold" data-auth="login">💳 卡密登录</button>';
+ box.querySelectorAll('[data-auth]').forEach(b=>b.onclick=()=>{const k=b.dataset.auth;if(k==='login')openLogin();if(k==='logout'){AUTH=null;saveAuth();toast('已退出登录');}if(k==='refresh')refreshBalance(true);});
+});}
+async function refreshBalance(show){if(!AUTH||!AUTH.token)return;try{const{status,data}=await api('/api/balance');if(data.ok){AUTH.balance=data.balance;if(data.tier)AUTH.tier=data.tier;saveAuth();if(show)toast('余额已刷新：'+data.balance+' 积分');}else if(status===401){AUTH=null;saveAuth();toast('登录已失效，请重新卡密登录');}else if(show)toast('刷新失败：'+(data.error||status));}catch(e){if(show)toast('连不上卡密后端，请检查网络');}}
+function openLogin(){openSheet('<h2>💳 卡密登录</h2><div class="hint">输入你的卡密登录，积分与档位来自卡密后端 api.chengshuting.eu.cc。机器码为本机持久标识，换机需后台解绑。</div><input id="kamiKey" placeholder="输入卡密" style="width:100%;margin-bottom:10px" autocomplete="off"><div style="display:flex;gap:8px"><button class="gold" id="kamiGo">登录</button><button id="kamiPricing">查看定价</button><button id="closeSheetBtn">关闭</button></div><div id="kamiMsg" style="margin-top:10px;font-size:13px;color:#fca5a5"></div>');
+$('#closeSheetBtn').onclick=closeSheet;$('#kamiPricing').onclick=openPricing;
+const go=async()=>{const key=$('#kamiKey').value.trim();if(!key){$('#kamiMsg').textContent='请先输入卡密';return;}$('#kamiGo').disabled=true;$('#kamiGo').textContent='登录中…';
+ try{const{data}=await api('/api/login',{method:'POST',body:{key,machine:machineId()}});
+  if(data.ok){AUTH={token:data.token,tier:data.tier||'',balance:data.balance,expires_at:data.expires_at||''};saveAuth();closeSheet();toast('登录成功：'+(AUTH.tier||'')+'，积分 '+AUTH.balance);}
+  else{$('#kamiMsg').textContent=data.error||'卡密无效';$('#kamiGo').disabled=false;$('#kamiGo').textContent='登录';}}
+ catch(e){$('#kamiMsg').textContent='连不上卡密后端，请检查网络';$('#kamiGo').disabled=false;$('#kamiGo').textContent='登录';}};
+$('#kamiGo').onclick=go;$('#kamiKey').onkeydown=e=>{if(e.key==='Enter')go();};setTimeout(()=>$('#kamiKey').focus(),50);}
+async function openPricing(){openSheet('<h2>积分定价</h2><div class="hint">正在从后端读取定价…</div><button id="closeSheetBtn">关闭</button>');$('#closeSheetBtn').onclick=closeSheet;
+ try{const{data}=await api('/api/pricing');const p=data.pricing||{};
+ openSheet('<h2>积分定价</h2><div class="hint">1 积分 = 1 分。生成失败自动退款；生成接口待接入期间不扣分。</div>'+
+ '<div class="row"><div class="grow">图片</div><b>'+(p.image?p.image.pointsPerImage:'—')+' 积分/张</b></div>'+
+ '<div class="row"><div class="grow">视频 720p</div><b>'+(p.video?p.video.pointsPerSecond720:'—')+' 积分/秒</b></div>'+
+ '<div class="row"><div class="grow">视频 1080p</div><b>'+(p.video?p.video.pointsPerSecond1080:'—')+' 积分/秒</b></div>'+
+ '<div class="row"><div class="grow">音频</div><b>'+(p.audio?p.audio.pointsPerSentence:'—')+' 积分/句</b></div>'+
+ '<div class="row"><div class="grow">文本</div><b>'+(p.text?p.text.pointsPerThousandChars:'—')+' 积分/千字</b></div>'+
+ (AUTH?'<div class="row"><div class="grow">我的余额（'+esc(AUTH.tier||'')+'）</div><b>'+AUTH.balance+' 积分</b></div>':'<div class="row"><div class="grow">未登录</div><button class="gold" id="pricingLogin">卡密登录</button></div>')+
+ '<button id="closeSheetBtn">关闭</button>');$('#closeSheetBtn').onclick=closeSheet;const pl=$('#pricingLogin');if(pl)pl.onclick=openLogin;
+ }catch(e){openSheet('<h2>积分定价</h2><div class="hint">定价读取失败，请检查网络后重试。</div><button id="closeSheetBtn">关闭</button>');$('#closeSheetBtn').onclick=closeSheet;}}
+
+renderAuth();if(AUTH)refreshBalance(false);
 renderHome();
