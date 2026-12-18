@@ -28,11 +28,11 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.7.0
-          name: Muse画布大王 Windows v0.7.0
+          tag_name: v0.7.1
+          name: Muse画布大王 Windows v0.7.1
           body: |
-            Muse画布大王 Windows 桌面版 v0.7.0（便携版，下载双击运行，无需安装）。
+            Muse画布大王 Windows 桌面版 v0.7.1（便携版，下载双击运行，无需安装）。
             未签名，Windows SmartScreen 可能提示，点「更多信息 → 仍要运行」。
-            修复自动进画布：过卡密并登录 Muse 后，遮罩显示「正在进入画布…」不呈现聊天界面，自动点左侧栏四宫格空间入口并打开空间「Muse画布大王」私有版全部内容、真生成；超时才露手动提示。
+            修复卡在「正在进入画布…」遮罩：真实鼠标事件点击、左侧栏图标逐个试探并检测面板变化、空间名子串/卡片点击、进入判定放宽、遮罩显示进度小字便于截图定位、45秒超时撤遮罩露手动操作；导航不再重置超时。
             本地画布保留为第二页签（参考视频/资产库/a键Agent/待确认/待发布/一键整理、本地保存）；顶部显示卡密档位积分，可刷新积分、退出卡密回登录门。不假生成；不做多账号流量池。
           files: dist/MuseCanvasWindows.exe
