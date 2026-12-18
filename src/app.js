@@ -3,12 +3,15 @@ const $=s=>document.querySelector(s);
 const TYPES={text:{n:'文本',c:'#38bdf8',i:'📝'},image:{n:'图片',c:'#f472b6',i:'🖼️'},video:{n:'视频',c:'#a855f7',i:'🎬'},audio:{n:'音频',c:'#34d399',i:'🎵'},script:{n:'脚本',c:'#fbbf24',i:'📋'},config:{n:'生成配置',c:'#fb923c',i:'⚙️'},compose:{n:'视频合成',c:'#22d3ee',i:'🎞️'}};
 const PLATFORMS=['抖音','快手','小红书','微信视频号','微博'];
 const PLAT_TODO=['B站','今日头条','西瓜视频','百家号','腾讯视频','优酷','爱奇艺','知乎','得物','皮皮虾'];
+const MODELS=['Muse Video','Muse Image','Muse Audio'];
+const REF_IMG_LIMIT=10;
 const SKILLS=['/短剧工作室','剧本资产一站成片','角色三视图','创作分镜','视频反解','海报设计','电商套图','整理画布'];
 let uid=()=> 'n'+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 let DB;
 try{DB=JSON.parse(localStorage.getItem('muse-canvas-win')||'null')}catch(e){DB=null}
 if(!DB||!DB.canvases){DB={canvases:[seedCanvas()],publish:[]};}
 if(!DB.publish)DB.publish=[];
+if(!DB.settings)DB.settings={model:'Muse Video',res:'720P',dur:'10s',agentMode:'fullauto'};
 let curId=null,sel=null,view={x:60,y:40,k:1},linesOn=true,undoOrg=null,connectFrom=null;
 function save(){localStorage.setItem('muse-canvas-win',JSON.stringify(DB));renderBadges();}
 function cur(){return DB.canvases.find(c=>c.id===curId)}
@@ -38,7 +41,33 @@ d.innerHTML='<div class="thumb">🎬</div><h3></h3><p>'+c.nodes.length+' 个节�
 d.querySelector('h3').textContent=c.name;
 d.onclick=ev=>{
 const a=ev.target.dataset&&ev.target.dataset.a;
-if(a==='rename'){const n=prompt('画布名称',c.name);if(n){c.name=n;save();renderHome();}return;}
+if(a==='rename'){const n=prompt('画布名称',c.name);if(n){c.name=n;save();
+/* v0.4: 生成参数记忆 */
+function syncGenBar(){const m=$('#genModel'),r=$('#genRes'),d=$('#genDur');if(m)m.value=DB.settings.model;if(r)r.value=DB.settings.res;if(d)d.value=DB.settings.dur;}
+[['#genModel','model'],['#genRes','res'],['#genDur','dur']].forEach(([sel,key])=>{const el=$(sel);if(el)el.onchange=()=>{DB.settings[key]=el.value;save();render();toast('已记住默认：'+el.value+'（下次打开仍是它）');};});
+syncGenBar();
+/* v0.4: Agent 模式 + a 键全自动 */
+function setAgentMode(mode){DB.settings.agentMode=mode;save();document.querySelectorAll('#agentModes button').forEach(b=>b.classList.toggle('on',b.dataset.mode===mode));}
+document.querySelectorAll('#agentModes button').forEach(b=>b.onclick=()=>setAgentMode(b.dataset.mode));
+setAgentMode(DB.settings.agentMode||'fullauto');
+addEventListener('keydown',e=>{
+if((e.key==='a'||e.key==='A')&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&curId&&cur()){
+const t=document.activeElement;if(t&&(/TEXTAREA|INPUT|SELECT/.test(t.tagName)||t.isContentEditable))return;
+e.preventDefault();openAgent();setAgentMode('fullauto');$('#agentInput').focus();toast('Agent 全自动已唤出（a 键）');
+}});
+/* v0.4: 资产库 */
+function openAssets(){$('#assets').classList.add('open');renderAssets();}
+$('#btnAssets').onclick=openAssets;
+$('#assetsClose').onclick=()=>$('#assets').classList.remove('open');
+$('#assetSearch').oninput=renderAssets;
+function renderAssets(){
+const q=($('#assetSearch').value||'').trim().toLowerCase();
+const list=cur()?cur().nodes.filter(n=>['image','video','audio','compose'].includes(n.type)&&(!q||n.title.toLowerCase().includes(q)||(n.content||'').toLowerCase().includes(q))):[];
+$('#assetList').innerHTML=list.length?list.map(n=>'<div class="asset"><div class="athumb">'+(n.media&&n.type==='image'?'<img src="'+n.media+'">':(TYPES[n.type]||{}).i)+'</div><div class="grow"><b>'+esc(n.title)+'</b><br><small>'+(TYPES[n.type]||{}).n+(n.refVideo?' · 参考视频':'')+'</small></div><button data-aloc="'+n.id+'">定位</button><button data-aadd="'+n.id+'">加入画布</button></div>').join(''):'<p style="color:#94a3b8;font-size:13px">暂无图片/视频资产，拖文件进画布或新建图片视频节点。</p>';
+document.querySelectorAll('[data-aloc]').forEach(b=>b.onclick=()=>locate(b.dataset.aloc));
+document.querySelectorAll('[data-aadd]').forEach(b=>b.onclick=()=>{const src=node(b.dataset.aadd);if(!src)return;const c=JSON.parse(JSON.stringify(src));c.id=uid();c.x+=60;c.y+=60;c.title+=' 副本';cur().nodes.push(c);sel=c.id;save();render();renderAssets();toast('资产已加入画布：'+c.title);});
+}
+renderHome();}return;}
 if(a==='del'){if(confirm('删除画布「'+c.name+'」？')){DB.canvases=DB.canvases.filter(x=>x.id!==c.id);save();renderHome();}return;}
 openCanvas(c.id);
 };
@@ -77,6 +106,9 @@ $('#zoomPct').textContent=Math.round(view.k*100)+'%';
 }
 function upstream(id){return cur().edges.filter(e=>e.to===id).map(e=>e.from)}
 function downstream(id){return cur().edges.filter(e=>e.from===id).map(e=>e.to)}
+function upNodes(id){return upstream(id).map(node).filter(Boolean)}
+function genCounts(id){const u=upNodes(id);return{prompt:u.filter(n=>['text','script'].includes(n.type)).length,img:u.filter(n=>n.type==='image').length,vid:u.filter(n=>n.type==='video').length,aud:u.filter(n=>n.type==='audio').length};}
+function refWarn(id){const c=genCounts(id);if(c.img>REF_IMG_LIMIT)toast('参考图超限：'+c.img+'/'+REF_IMG_LIMIT+'，请删减连线到 10 张以内',5200);return c;}
 function related(){
 if(!sel)return null;
 const s=new Set([sel,...upstream(sel),...downstream(sel)]);return s;
@@ -98,10 +130,15 @@ if(n.media&&n.type==='image')media='<div class="media"><img src="'+n.media+'"></
 else if(n.media&&n.type==='video')media='<div class="media"><video src="'+n.media+'" controls></video></div>';
 else media='<div class="media">'+t.i+'</div>';
 }
+let extra='';
+if(n.type==='config'||n.type==='video'){const c=genCounts(n.id);const over=c.img>REF_IMG_LIMIT;
+extra='<div class="slots'+(over?' over':'')+'"><span>提示词 '+c.prompt+'</span><span>参考图 '+c.img+'/'+REF_IMG_LIMIT+'</span><span>参考视频 '+c.vid+'</span><span>参考音频 '+c.aud+'</span></div>'+(over?'<div class="slotwarn">⚠ 参考图超限（上限10），删减连线</div>':'')+
+'<div class="params">'+esc(DB.settings.model)+' · '+esc(DB.settings.res)+' · '+esc(DB.settings.dur)+'</div>';}
+if(n.type==='video'&&n.refVideo)extra+='<div class="refbadge">🎬 参考视频（连到生成配置/视频节点即生效）</div>';
 const rv=n.review==='confirmed'?'<span class="rv ok">已确认 '+n.version+'</span>':n.review==='discarded'?'<span class="rv no">已弃用</span>':'<span class="rv">待确认 '+n.version+'</span>';
-d.innerHTML='<div class="hd"><span class="tag" style="background:'+t.c+'">'+t.n+'</span><span class="tt"></span>'+rv+'</div>'+media+
+d.innerHTML='<div class="hd"><span class="tag" style="background:'+t.c+'">'+t.n+'</span><span class="tt"></span>'+rv+'</div>'+media+extra+
 '<textarea placeholder="提示词 / 内容…"></textarea>'+
-'<div class="ft"><button data-a="gen">立即生成</button><button data-a="down">+下游</button><button data-a="chat">加入对话</button>'+(n.type==='video'||n.type==='compose'?'<button data-a="pub">加入待发布</button>':'')+'</div>'+
+'<div class="ft"><button data-a="gen">立即生成</button><button data-a="down">+下游</button><button data-a="chat">加入对话</button>'+(n.type==='video'?'<button data-a="refvid">'+(n.refVideo?'取消参考视频':'设为参考视频')+'</button>':'')+(n.type==='video'||n.type==='compose'?'<button data-a="pub">加入待发布</button>':'')+'</div>'+
 '<div class="port" title="拖到其他节点连线">+</div>';
 d.querySelector('.tt').textContent=n.title;
 const ta=d.querySelector('textarea');ta.value=n.content||'';
@@ -123,7 +160,7 @@ d.onclick=e=>{
 if(connectFrom&&connectFrom!==n.id){
 if(!cur().edges.some(x=>x.from===connectFrom&&x.to===n.id))
 cur().edges.push({id:uid(),from:connectFrom,to:n.id});
-connectFrom=null;save();render();toast('已连线');
+const _t=n.id;connectFrom=null;save();render();const _c=refWarn(_t);if(_c.img<=REF_IMG_LIMIT)toast('已连线');
 }
 };
 d.querySelectorAll('.ft button').forEach(b=>b.onclick=ev=>{
@@ -132,6 +169,7 @@ if(a==='gen')fakeGen(n);
 if(a==='down')addDownstream(n);
 if(a==='chat'){openAgent();$('#agentInput').value='@'+n.title+' ';$('#agentInput').focus();}
 if(a==='pub')addPublish(n);
+if(a==='refvid'){n.refVideo=!n.refVideo;save();render();toast(n.refVideo?'已设为参考视频：拖 + 连到生成配置或视频节点':'已取消参考视频');}
 });
 box.appendChild(d);
 });
@@ -159,7 +197,8 @@ function fakeGen(n){
 const p=$('#genPrompt').value.trim();
 if(p){n.content=p;$('#genPrompt').value='';}
 cur().updated=Date.now();save();render();
-toast('生成接口待接入卡密 API：提示词已保存到节点「'+n.title+'」，桌面版不会假生成。真生成请用 Muse 私有画布。',5200);
+n.genParams={model:DB.settings.model,res:DB.settings.res,dur:DB.settings.dur,counts:genCounts(n.id)};save();render();
+toast('生成接口待接入卡密 API：已按 '+DB.settings.model+' / '+DB.settings.res+' / '+DB.settings.dur+' 保存到节点「'+n.title+'」（参考图 '+n.genParams.counts.img+'/10 · 参考视频 '+n.genParams.counts.vid+'），桌面版不会假生成。',6200);
 }
 function addNode(type,x,y,title,content){
 const n={id:uid(),type,title:title||(TYPES[type].n+'节点'),content:content||'',x:x||(200-view.x)/view.k,y:y||(160-view.y)/view.k,review:'pending',version:'R01',media:''};
@@ -242,6 +281,7 @@ showMenu(x,y,[
 ['确认',()=>{n.review='confirmed';save();render();}],
 ['弃用',()=>{n.review='discarded';save();render();}],
 ['复制节点',()=>{const c=JSON.parse(JSON.stringify(n));c.id=uid();c.x+=40;c.y+=40;c.title+=' 副本';cur().nodes.push(c);save();render();}],
+(n.type==='video'?[(n.refVideo?'取消参考视频':'设为参考视频'),()=>{n.refVideo=!n.refVideo;save();render();}]:['加入待发布',()=>addPublish(n)]),
 ['加入待发布',()=>addPublish(n)],
 ['删除节点',()=>{cur().nodes=cur().nodes.filter(v=>v.id!==n.id);cur().edges=cur().edges.filter(v=>v.from!==n.id&&v.to!==n.id);sel=null;save();render();}]
 ]);
