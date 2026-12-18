@@ -8,25 +8,52 @@ button.on{background:#e5488c;border-color:#e5488c;color:#fff;font-weight:700}
 #tip{font-size:13px;color:#aeb9cf}
 #tip b{color:#ffd166}
 webview,iframe{flex:1;width:100%;border:0}
-.hidden{display:none}
+.hidden{display:none!important}
+#gate{position:fixed;inset:0;z-index:99;background:radial-gradient(1000px 600px at 50% 30%,#1b2a4d,#0b0e14);display:flex;align-items:center;justify-content:center}
+#gateCard{width:min(440px,92vw);background:rgba(18,24,38,.92);border:1px solid #33456e;border-radius:20px;padding:36px 34px;box-shadow:0 24px 80px rgba(0,0,0,.5);text-align:center}
+#gateCard h1{margin:0 0 6px;font-size:30px}
+#gateCard .sub{color:#aeb9cf;font-size:14px;line-height:1.7;margin-bottom:22px}
+#gateCard .steps{display:flex;gap:8px;justify-content:center;margin-bottom:22px;font-size:13px}
+#gateCard .steps span{background:#1c2740;border:1px solid #33456e;border-radius:999px;padding:5px 12px}
+#gateCard .steps span.on{background:#e5488c;border-color:#e5488c;color:#fff;font-weight:700}
+#kamiKey{width:100%;padding:13px 14px;border-radius:12px;border:1px solid #33456e;background:#0b0e14;color:#e8ecf4;font-size:16px;text-align:center;letter-spacing:1px;outline:none}
+#kamiKey:focus{border-color:#e5488c}
+#kamiGo{width:100%;margin-top:14px;padding:13px;font-size:17px;font-weight:700;background:#e5488c;border-color:#e5488c;color:#fff;border-radius:12px}
+#kamiGo:disabled{opacity:.55;cursor:wait}
+#kamiMsg{min-height:22px;margin-top:12px;font-size:14px;color:#fca5a5}
+#kamiMsg.ok{color:#86efac}
+#authInfo{font-size:13px;color:#ffd166;font-weight:700}
+#btnLogout{border-color:#7f3a56}
 </style></head><body>
-<div id="bar">
-  <button id="btnLocal" class="on">本地画布</button>
-  <button id="btnReal">原画布（真生成）</button>
+<div id="bar" class="hidden">
+  <button id="btnReal" class="on">原画布（真生成）</button>
+  <button id="btnLocal">本地画布</button>
   <button id="btnAuto" class="hidden">自动进画布</button>
   <button id="btnBack">← 后退</button>
   <button id="btnFwd">前进 →</button>
   <button id="btnReload">刷新</button>
+  <span id="authInfo"></span>
+  <button id="btnRefreshBal">刷新积分</button>
+  <button id="btnLogout">退出卡密</button>
   <span id="tip"></span>
 </div>
-<iframe id="local" src="index.html"></iframe>
-<webview id="wv" class="hidden" src="https://muse.ai" partition="persist:muse-canvas" allowpopups></webview>
+<div id="gate"><div id="gateCard">
+  <h1>👑 Muse画布大王</h1>
+  <div class="sub">先过卡密，再登录你自己的 Muse 账号<br>即可使用画布私有版全部内容</div>
+  <div class="steps"><span class="on">① 卡密验证</span><span>② 登录 Muse</span><span>③ 私有版画布</span></div>
+  <input id="kamiKey" placeholder="输入卡密" autocomplete="off" spellcheck="false">
+  <button id="kamiGo">验证卡密并进入</button>
+  <div id="kamiMsg"></div>
+</div></div>
+<iframe id="local" class="hidden"></iframe>
+<webview id="wv" class="hidden" partition="persist:muse-canvas" allowpopups></webview>
 <script>
 const wv=document.getElementById('wv'),local=document.getElementById('local');
 const bR=document.getElementById('btnReal'),bL=document.getElementById('btnLocal'),bA=document.getElementById('btnAuto'),tip=document.getElementById('tip');
-const TIP_LOCAL='这是<b>本地画布</b>：双击直开、本地保存；生成<b>待接入卡密 API</b>，不假生成。要原内容真生成点「原画布（真生成）」。';
+const TIP_LOCAL='这是<b>本地画布</b>（第二页签）：本地保存；生成走卡密后端，接口待接入时不扣分。要私有版全部内容点「原画布（真生成）」。';
 let realShown=false, autoTimer=null, autoDeadline=0, autoDone=false;
 function show(real){
+  if(!AUTH)return;
   realShown=real;
   wv.classList.toggle('hidden',!real);local.classList.toggle('hidden',real);
   bR.classList.toggle('on',real);bL.classList.toggle('on',!real);
@@ -39,7 +66,63 @@ bA.onclick=()=>{autoDone=false;startAuto(true);};
 document.getElementById('btnBack').onclick=()=>{if(realShown&&wv.canGoBack())wv.goBack()};
 document.getElementById('btnFwd').onclick=()=>{if(realShown&&wv.canGoForward())wv.goForward()};
 document.getElementById('btnReload').onclick=()=>{if(realShown){autoDone=false;wv.reload();startAuto();}else local.src='index.html';};
-tip.innerHTML=TIP_LOCAL;
+
+
+// ===== v0.6 卡密门：未过卡密不能进主界面 =====
+const API_BASE='https://api.chengshuting.eu.cc';
+const bar=document.getElementById('bar'),gate=document.getElementById('gate');
+const kamiKey=document.getElementById('kamiKey'),kamiGo=document.getElementById('kamiGo'),kamiMsg=document.getElementById('kamiMsg');
+const authInfo=document.getElementById('authInfo');
+let AUTH=null;
+function machineId(){let m=localStorage.getItem('muse-machine-id');if(!m){m=(crypto.randomUUID?crypto.randomUUID():'m'+Date.now().toString(36)+Math.random().toString(36).slice(2));localStorage.setItem('muse-machine-id',m);}return m;}
+function renderAuth(){authInfo.textContent=AUTH?('💳 '+(AUTH.tier||'卡密')+' · '+AUTH.balance+' 积分'):'';}
+function enterApp(){
+  gate.classList.add('hidden');bar.classList.remove('hidden');renderAuth();
+  if(!local.getAttribute('src'))local.src='index.html';
+  if(!wv.getAttribute('src'))wv.src='https://muse.ai';
+  show(true); // 默认原画布：登录自己 Muse 后自动进私有版空间
+}
+async function kamiLogin(){
+  const key=kamiKey.value.trim();
+  if(!key){kamiMsg.className='';kamiMsg.textContent='请先输入卡密';kamiKey.focus();return;}
+  kamiGo.disabled=true;kamiGo.textContent='验证中…';kamiMsg.className='';kamiMsg.textContent='';
+  try{
+    const r=await fetch(API_BASE+'/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({key,machine:machineId()})});
+    const data=await r.json().catch(()=>({}));
+    if(data.ok&&data.token){
+      AUTH={token:data.token,tier:data.tier||'',balance:data.balance,expires_at:data.expires_at||''};
+      localStorage.setItem('muse-canvas-auth',JSON.stringify(AUTH));
+      kamiMsg.className='ok';kamiMsg.textContent='✅ 卡密通过：'+(AUTH.tier||'')+' · '+AUTH.balance+' 积分，正在进入…';
+      setTimeout(enterApp,600);
+    }else{
+      kamiMsg.textContent='❌ '+(data.error||'卡密无效，请检查后重试');
+      kamiGo.disabled=false;kamiGo.textContent='验证卡密并进入';
+    }
+  }catch(e){
+    kamiMsg.textContent='❌ 连不上卡密服务器，请检查网络后重试';
+    kamiGo.disabled=false;kamiGo.textContent='验证卡密并进入';
+  }
+}
+kamiGo.onclick=kamiLogin;
+kamiKey.onkeydown=e=>{if(e.key==='Enter')kamiLogin();};
+setTimeout(()=>kamiKey.focus(),100);
+document.getElementById('btnLogout').onclick=()=>{
+  AUTH=null;localStorage.removeItem('muse-canvas-auth');renderAuth();
+  stopAuto();autoDone=false;realShown=false;
+  bar.classList.add('hidden');wv.classList.add('hidden');local.classList.add('hidden');
+  kamiKey.value='';kamiMsg.className='';kamiMsg.textContent='已退出卡密，请重新验证';
+  kamiGo.disabled=false;kamiGo.textContent='验证卡密并进入';
+  gate.classList.remove('hidden');setTimeout(()=>kamiKey.focus(),100);
+};
+document.getElementById('btnRefreshBal').onclick=async()=>{
+  if(!AUTH||!AUTH.token)return;
+  try{
+    const r=await fetch(API_BASE+'/api/balance',{headers:{authorization:'Bearer '+AUTH.token}});
+    const data=await r.json().catch(()=>({}));
+    if(data.ok){AUTH.balance=data.balance;if(data.tier)AUTH.tier=data.tier;localStorage.setItem('muse-canvas-auth',JSON.stringify(AUTH));renderAuth();}
+    else if(r.status===401){document.getElementById('btnLogout').click();}
+  }catch(e){}
+};
 
 // 自动导航：登录后轮询查找空间「Muse画布大王」并点击；找不到先点空间入口再找。
 const PROBE = `(function(){

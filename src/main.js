@@ -20,7 +20,7 @@ function createWindow() {
   const menu = Menu.buildFromTemplate([
     { label: '画布', submenu: [
       { label: '打开原画布（真生成）', click: () => win.webContents.executeJavaScript("document.getElementById('btnReal').click()") },
-      { label: '本地画布（默认）', click: () => win.webContents.executeJavaScript("document.getElementById('btnLocal').click()") },
+      { label: '本地画布', click: () => win.webContents.executeJavaScript("document.getElementById('btnLocal').click()") },
       { type: 'separator' },
       { label: '刷新', accelerator: 'CmdOrCtrl+R', click: () => win.webContents.executeJavaScript("document.getElementById('wv').reload()") },
       { label: '后退', accelerator: 'Alt+Left', click: () => win.webContents.executeJavaScript("var w=document.getElementById('wv');if(w.canGoBack())w.goBack()") },
