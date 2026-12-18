@@ -1,0 +1,37 @@
+name: Build Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install
+        run: npm install
+      - name: Build portable exe
+        run: npx electron-builder --win portable --x64 --publish never
+      - name: List dist
+        shell: pwsh
+        run: Get-ChildItem dist | Format-Table Name, Length
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MuseCanvasWindows
+          path: dist/MuseCanvasWindows.exe
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.0
+          name: Muse画布大王 Windows v0.1.0
+          body: |
+            Muse画布大王 Windows 桌面版（便携版，下载双击运行，无需安装）。
+            未签名，Windows SmartScreen 可能提示，点「更多信息 → 仍要运行」。
+            生成接口待接入卡密 API，不会假生成。
+          files: dist/MuseCanvasWindows.exe
