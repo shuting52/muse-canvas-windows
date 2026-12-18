@@ -24,6 +24,11 @@ webview,iframe{flex:1;width:100%;border:0}
 #kamiMsg.ok{color:#86efac}
 #authInfo{font-size:13px;color:#ffd166;font-weight:700}
 #btnLogout{border-color:#7f3a56}
+#mask{position:fixed;left:0;right:0;bottom:0;top:92px;z-index:50;background:radial-gradient(1000px 600px at 50% 30%,#1b2a4d,#0b0e14);display:flex;flex-direction:column;gap:14px;align-items:center;justify-content:center;text-align:center;padding:24px}
+#mask .big{font-size:28px;font-weight:700}
+#mask .small{color:#aeb9cf;font-size:15px;line-height:1.8;max-width:560px}
+#mask .spin{width:44px;height:44px;border-radius:50%;border:4px solid #33456e;border-top-color:#e5488c;animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
 </style></head><body>
 <div id="bar" class="hidden">
   <button id="btnReal" class="on">原画布（真生成）</button>
@@ -45,6 +50,7 @@ webview,iframe{flex:1;width:100%;border:0}
   <button id="kamiGo">验证卡密并进入</button>
   <div id="kamiMsg"></div>
 </div></div>
+<div id="mask" class="hidden"><div class="spin"></div><div class="big">正在进入画布…</div><div class="small" id="maskTip">已登录，正在自动打开空间「Muse画布大王」，不用自己找。</div></div>
 <iframe id="local" class="hidden"></iframe>
 <webview id="wv" class="hidden" partition="persist:muse-canvas" allowpopups></webview>
 <script>
@@ -52,13 +58,15 @@ const wv=document.getElementById('wv'),local=document.getElementById('local');
 const bR=document.getElementById('btnReal'),bL=document.getElementById('btnLocal'),bA=document.getElementById('btnAuto'),tip=document.getElementById('tip');
 const TIP_LOCAL='这是<b>本地画布</b>（第二页签）：本地保存；生成走卡密后端，接口待接入时不扣分。要私有版全部内容点「原画布（真生成）」。';
 let realShown=false, autoTimer=null, autoDeadline=0, autoDone=false;
+const mask=document.getElementById('mask'),maskTip=document.getElementById('maskTip');
+function setMask(on,txt){mask.classList.toggle('hidden',!on);if(txt)maskTip.textContent=txt;}
 function show(real){
   if(!AUTH)return;
   realShown=real;
   wv.classList.toggle('hidden',!real);local.classList.toggle('hidden',real);
   bR.classList.toggle('on',real);bL.classList.toggle('on',!real);
   bA.classList.toggle('hidden',!real);
-  if(!real){tip.innerHTML=TIP_LOCAL;stopAuto();}
+  if(!real){tip.innerHTML=TIP_LOCAL;stopAuto();setMask(false);}
   else if(!autoDone){startAuto();}
 }
 bR.onclick=()=>show(true);bL.onclick=()=>show(false);
@@ -108,7 +116,7 @@ kamiKey.onkeydown=e=>{if(e.key==='Enter')kamiLogin();};
 setTimeout(()=>kamiKey.focus(),100);
 document.getElementById('btnLogout').onclick=()=>{
   AUTH=null;localStorage.removeItem('muse-canvas-auth');renderAuth();
-  stopAuto();autoDone=false;realShown=false;
+  stopAuto();autoDone=false;realShown=false;setMask(false);
   bar.classList.add('hidden');wv.classList.add('hidden');local.classList.add('hidden');
   kamiKey.value='';kamiMsg.className='';kamiMsg.textContent='已退出卡密，请重新验证';
   kamiGo.disabled=false;kamiGo.textContent='验证卡密并进入';
@@ -129,51 +137,55 @@ const PROBE = `(function(){
   try{
     var txt=(document.body&&document.body.innerText)||'';
     var url=location.href;
-    if(/login|signin|sign-in/i.test(url)) return 'login';
-    // 已在画布空间内（主页或画布特征词）
-    if(txt.indexOf('返回主页')>=0||txt.indexOf('新建画布')>=0||txt.indexOf('一键整理')>=0) return 'in-canvas';
+    if(txt.indexOf('返回主页')>=0||txt.indexOf('新建画布')>=0||txt.indexOf('一键整理')>=0||txt.indexOf('待发布')>=0) return 'in-canvas';
+    function visible(el){var r=el.getBoundingClientRect();var s=getComputedStyle(el);return r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.display!=='none'&&r.bottom>0&&r.right>0;}
     function clickable(el){var n=el;for(var i=0;i<6&&n;i++){var tag=(n.tagName||'').toLowerCase();var role=n.getAttribute&&n.getAttribute('role');if(tag==='a'||tag==='button'||role==='button'||role==='link'||n.onclick||(n.className&&/cursor-pointer/.test(String(n.className))))return n;n=n.parentElement;}return el;}
-    function visible(el){var r=el.getBoundingClientRect();var s=getComputedStyle(el);return r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.display!=='none';}
+    // 登录页判定：URL 或明确登录表单，且没有左侧栏图标列
+    var rail=[];
+    var all=document.querySelectorAll('a,button,[role="button"],[role="link"]');
+    for(var i=0;i<all.length;i++){var r=all[i].getBoundingClientRect();
+      if(r.left<90&&r.width>=24&&r.width<=72&&r.height>=24&&r.height<=72&&visible(all[i]))rail.push({el:all[i],y:r.top+r.height/2,x:r.left});}
+    rail.sort(function(a,b){return a.y-b.y;});
+    var dedup=[];for(var d=0;d<rail.length;d++){if(!dedup.length||Math.abs(rail[d].y-dedup[dedup.length-1].y)>18)dedup.push(rail[d]);}
+    var loggedIn=dedup.length>=6;
+    if(!loggedIn&&(/login|signin|sign-in/i.test(url)||document.querySelector('input[type="password"]')))return 'login';
+    if(!loggedIn)return 'waiting';
+    // 1) 空间列表里找 Muse画布大王（排除公开版），优先精确、文本最短
     var els=document.querySelectorAll('a,button,[role="button"],[role="link"],div,span,li');
-    // 1) 精确空间名（排除公开版）
-    for(var i=0;i<els.length;i++){var e=els[i];var t=(e.innerText||e.textContent||'').trim();
-      if(t==='Muse画布大王'&&visible(e)){clickable(e).click();return 'clicked-space';}}
-    // 2) 包含空间名但不含公开版，取最短文本
     var best=null,bestLen=1e9;
-    for(var j=0;j<els.length;j++){var e2=els[j];var t2=(e2.innerText||e2.textContent||'').trim();
-      if(t2.indexOf('Muse画布大王')>=0&&t2.indexOf('公开版')<0&&t2.length<bestLen&&visible(e2)){best=e2;bestLen=t2.length;}}
-    if(best&&bestLen<=40){clickable(best).click();return 'clicked-space-contains';}
-    // 3) 未登录特征
-    if(/登录|Log in|Sign in/.test(txt)&&txt.indexOf('Muse画布大王')<0){
-      var hasChat=/新聊天|New chat|有什么可以帮/.test(txt);
-      if(!hasChat) return 'login';
-    }
-    // 4) 点空间入口（四宫格/Library/Spaces 等 aria-label/title）
+    for(var j=0;j<els.length;j++){var e=els[j];var t=(e.innerText||e.textContent||'').trim();
+      if(t.indexOf('Muse画布大王')>=0&&t.indexOf('公开版')<0&&t.length<bestLen&&visible(e)){var rr=e.getBoundingClientRect();if(rr.left>90){best=e;bestLen=t.length;}}}
+    if(best&&bestLen<=60){clickable(best).click();return 'clicked-space';}
+    // 2) 点空间入口：先 aria-label/title，再按左侧栏位置（第6个图标=四宫格）
+    var now=Date.now();
+    if(window.__mcEntryAt&&now-window.__mcEntryAt<6000)return 'waiting-entry';
     var cands=document.querySelectorAll('a,button,[role="button"],[aria-label],[title]');
     for(var k=0;k<cands.length;k++){var c=cands[k];
-      var lab=((c.getAttribute&&((c.getAttribute('aria-label')||'')+' '+(c.getAttribute('title')||'')))||'')+' '+(c.innerText||'').trim();
-      if(/(空间|Spaces|Library|资料库|应用|Apps)/i.test(lab)&&visible(c)){c.click();return 'clicked-entry';}}
+      var lab=((c.getAttribute&&((c.getAttribute('aria-label')||'')+' '+(c.getAttribute('title')||'')))||'');
+      if(/(空间|Spaces|Library|资料库|应用|Apps)/i.test(lab)&&visible(c)){window.__mcEntryAt=now;c.click();return 'clicked-entry-label';}}
+    if(dedup.length>=6){window.__mcEntryAt=now;dedup[5].el.click();return 'clicked-entry-grid';}
     return 'waiting';
   }catch(err){return 'error';}
 })()`;
 function stopAuto(){if(autoTimer){clearInterval(autoTimer);autoTimer=null;}}
 function startAuto(force){
   stopAuto();autoDeadline=Date.now()+90000;
-  tip.innerHTML='正在打开原画布：未登录请先<b>登录 Muse 账号</b>，登录后会自动进入空间 <b>「Muse画布大王」</b>，不用自己找。';
+  tip.innerHTML='正在自动进入画布…';setMask(true,'正在自动打开空间「Muse画布大王」，不用自己找。');
   const tick=async()=>{
     if(!realShown||autoDone){stopAuto();return;}
-    if(Date.now()>autoDeadline){stopAuto();
+    if(Date.now()>autoDeadline){stopAuto();setMask(false);
       tip.innerHTML='自动进入超时：请手动点左侧栏<b>四宫格空间入口</b>，再点空间 <b>「Muse画布大王」</b>；或点上方「自动进画布」重试。';
       return;}
     let state='waiting';
     try{state=await wv.executeJavaScript(PROBE);}catch(e){state='waiting';}
-    if(state==='in-canvas'){autoDone=true;stopAuto();
+    if(state==='in-canvas'){autoDone=true;stopAuto();setMask(false);
       tip.innerHTML='已进入<b>原画布</b>：原节点、真生成。点「本地画布」可切回本地版。';}
-    else if(state==='login'){tip.innerHTML='请先<b>登录你的 Muse 账号</b>（只登录一次，保持登录），登录后会自动进入空间 <b>「Muse画布大王」</b>。';}
-    else if(state==='clicked-space'||state==='clicked-space-contains'){tip.innerHTML='已找到空间 <b>「Muse画布大王」</b>，正在进入…';}
-    else if(state==='clicked-entry'){tip.innerHTML='已打开空间入口，正在查找 <b>「Muse画布大王」</b>…';}
+    else if(state==='login'){setMask(false);tip.innerHTML='请先<b>登录你的 Muse 账号</b>（只登录一次，保持登录），登录成功后自动进入画布，不用自己找。';}
+    else if(state==='clicked-space'){setMask(true,'已找到空间「Muse画布大王」，正在进入画布…');}
+    else if(state==='clicked-entry-label'||state==='clicked-entry-grid'){setMask(true,'已打开空间入口，正在查找「Muse画布大王」…');}
+    else{setMask(true,'已登录，正在自动打开空间「Muse画布大王」，不用自己找。');}
   };
-  tick();autoTimer=setInterval(tick,2000);
+  tick();autoTimer=setInterval(tick,1200);
 }
 wv.addEventListener('did-navigate',()=>{if(realShown&&!autoDone)startAuto();});
 wv.addEventListener('did-navigate-in-page',()=>{if(realShown&&!autoDone)startAuto();});
