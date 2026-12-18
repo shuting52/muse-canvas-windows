@@ -140,12 +140,13 @@ document.getElementById('btnRefreshBal').onclick=async()=>{
   }catch(e){}
 };
 
-// 自动导航 v0.7.1：真实鼠标事件 + 逐个试探左侧栏 + 进度日志 + 45秒超时露手动
+// 自动导航 v0.7.2：只点四宫格（左侧栏第6个、y在40%-65%），绝不试探其它图标
 const PROBE = `(function(){
   try{
     var txt=(document.body&&document.body.innerText)||'';
     var url=location.href;
-    var st=window.__mc=window.__mc||{tried:{},entryAt:0,spaceAt:0,sig:'',step:'init'};
+    var st=window.__mc=window.__mc||{entryAt:0,spaceAt:0,entryClicks:0,closedMenu:false,stuck:false};
+    if(st.stuck)return JSON.stringify({state:'stuck',step:st.stuck});
     function visible(el){if(!el)return false;var r=el.getBoundingClientRect();var cs=getComputedStyle(el);
       return r.width>0&&r.height>0&&cs.visibility!=='hidden'&&cs.display!=='none'&&cs.opacity!=='0'&&r.bottom>0&&r.right>0&&r.top<innerHeight&&r.left<innerWidth;}
     function realClick(el){
@@ -164,13 +165,12 @@ const PROBE = `(function(){
       var role=n.getAttribute&&n.getAttribute('role');
       if(tag==='a'||tag==='button'||role==='button'||role==='link'||role==='option'||role==='menuitem'||n.onclick||(n.className&&/cursor-pointer/.test(String(n.className))))return n;
       n=n.parentElement;}return el;}
-    // 进入画布判定（放宽：任一强特征，或两个弱特征）
     var strong=['返回主页','新建画布','一键整理','待发布中心','短剧工作室','生成配置','添加下游节点'];
     for(var si=0;si<strong.length;si++)if(txt.indexOf(strong[si])>=0)return JSON.stringify({state:'in-canvas',step:'已进入画布（特征：'+strong[si]+'）'});
     var weak=['待确认','已确认','资产库','节点','画布','额度','连线'],wc=0;
     for(var wi=0;wi<weak.length;wi++)if(txt.indexOf(weak[wi])>=0)wc++;
     if(wc>=3&&txt.indexOf('Muse画布大王')>=0)return JSON.stringify({state:'in-canvas',step:'已进入画布（弱特征'+wc+'个）'});
-    // 左侧栏图标列
+    // 左侧栏图标列按 y 排序
     var rail=[],all=document.querySelectorAll('a,button,[role="button"],[role="link"],[tabindex]');
     for(var i=0;i<all.length;i++){var r=all[i].getBoundingClientRect();
       if(r.left<100&&r.width>=20&&r.width<=80&&r.height>=20&&r.height<=80&&visible(all[i]))
@@ -178,12 +178,20 @@ const PROBE = `(function(){
           lab:((all[i].getAttribute&&((all[i].getAttribute('aria-label')||'')+' '+(all[i].getAttribute('title')||'')))||'').trim()});}
     rail.sort(function(a,b){return a.y-b.y||a.x-b.x;});
     var dedup=[];for(var d=0;d<rail.length;d++){if(!dedup.length||Math.abs(rail[d].y-dedup[dedup.length-1].y)>16)dedup.push(rail[d]);}
-    var loggedIn=dedup.length>=5;
+    var loggedIn=dedup.length>=6;
     if(!loggedIn&&(/login|signin|sign-in/i.test(url)||document.querySelector('input[type="password"]')))
       return JSON.stringify({state:'login',step:'等待登录 Muse 账号'});
     if(!loggedIn)return JSON.stringify({state:'waiting',step:'页面加载中，左侧栏图标 '+dedup.length+' 个'});
-    // 1) 找空间名（子串、含卡片长文本，排除公开版；优先文本短、靠右）
     var now=Date.now();
+    // 先关已开菜单（键盘快捷键/下载应用/设置等底部菜单）：Esc + 点空白，只做一次
+    if(!st.closedMenu&&(txt.indexOf('键盘快捷键')>=0||txt.indexOf('下载应用')>=0)){
+      st.closedMenu=true;
+      try{document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true}));}catch(e){}
+      try{document.body.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,clientX:innerWidth/2,clientY:120}));}catch(e){}
+      try{document.body.dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:innerWidth/2,clientY:120}));}catch(e){}
+      return JSON.stringify({state:'waiting',step:'关掉已打开的菜单…'});
+    }
+    // 找空间名（面板已开时）
     if(now-st.spaceAt>2500){
       var els=document.querySelectorAll('a,button,[role="button"],[role="link"],[role="option"],[role="menuitem"],li,div,span,p,h1,h2,h3');
       var best=null,bestScore=1e18;
@@ -191,36 +199,27 @@ const PROBE = `(function(){
         if(t.indexOf('Muse画布大王')<0||t.indexOf('公开版')>=0)continue;
         if(!visible(e))continue;
         var rr=e.getBoundingClientRect();
-        if(rr.width<40||rr.height<14)continue;
-        var score=t.length+(rr.left<100?500:0)+(rr.width>700?200:0);
+        if(rr.width<40||rr.height<14||rr.left<100)continue;
+        var score=t.length+(rr.width>700?200:0);
         if(score<bestScore){best=e;bestScore=score;}}
       if(best&&bestScore<800){
-        var target=clickable(best);st.spaceAt=now;st.step='已点空间卡片';
-        realClick(target);
-        return JSON.stringify({state:'clicked-space',step:'找到空间名，已点击卡片（文本长'+bestScore+'），等待进入…'});
+        st.spaceAt=now;realClick(clickable(best));
+        return JSON.stringify({state:'clicked-space',step:'空间面板已开，找到空间名已点击，等待进入…'});
       }
-    }else{
-      return JSON.stringify({state:'waiting',step:'已点空间，等待画布打开…'});
+    }else return JSON.stringify({state:'waiting',step:'已点空间，等待画布打开…'});
+    // 只点四宫格：第6个图标且 y 在窗口高 40%-65%
+    if(st.entryClicks>=1){
+      if(now-st.entryAt<4000)return JSON.stringify({state:'waiting',step:'已点四宫格，等待空间面板出现…'});
+      st.stuck='点了四宫格但空间面板没出现/没找到空间名，已停下不乱点，请手动点四宫格再点「Muse画布大王」';
+      return JSON.stringify({state:'stuck',step:st.stuck});
     }
-    // 2) 空间入口：先 aria-label/title 命中
-    if(now-st.entryAt<2800)return JSON.stringify({state:'waiting',step:'已点空间入口，等待面板出现…（左侧栏'+dedup.length+'个图标）'});
-    var sig=txt.length+'|'+document.querySelectorAll('a,button,[role="button"]').length;
-    var panelChanged=st.sig&&sig!==st.sig;
-    st.sig=sig;
-    for(var k=0;k<dedup.length;k++){
-      if(/(空间|Spaces|Library|资料库|应用|Apps|全部)/i.test(dedup[k].lab)&&!st.tried['lab'+k]){
-        st.tried['lab'+k]=1;st.entryAt=now;realClick(dedup[k].el);
-        return JSON.stringify({state:'clicked-entry',step:'按名称点击空间入口「'+dedup[k].lab+'」（第'+(k+1)+'个图标）'});
-      }
+    var grid=dedup[5];
+    if(!grid||grid.y<innerHeight*0.40||grid.y>innerHeight*0.65){
+      st.stuck='左侧栏第6个图标不在预期位置（共'+dedup.length+'个），已停下不乱点，请手动点四宫格';
+      return JSON.stringify({state:'stuck',step:st.stuck});
     }
-    // 3) 逐个试探左侧栏：顺序 6,5,7,4,8,3,2,1…（1起），每个只试一次，避免反复开关面板
-    var order=[5,4,6,3,7,2,1,0,8,9,10,11];
-    for(var oi=0;oi<order.length;oi++){var idx=order[oi];
-      if(idx>=dedup.length||st.tried[idx])continue;
-      st.tried[idx]=1;st.entryAt=now;realClick(dedup[idx].el);
-      return JSON.stringify({state:'clicked-entry',step:'试探左侧栏第'+(idx+1)+'个图标'+(dedup[idx].lab?'「'+dedup[idx].lab+'」':'')+'，等待面板…'});
-    }
-    return JSON.stringify({state:'waiting',step:'左侧栏已逐个试完仍未找到空间名'+(panelChanged?'（面板有变化）':'')+'，等待手动'});
+    st.entryClicks++;st.entryAt=now;realClick(grid.el);
+    return JSON.stringify({state:'clicked-entry',step:'点击四宫格空间入口（第6个图标，y='+Math.round(grid.y/innerHeight*100)+'%）'});
   }catch(err){return JSON.stringify({state:'error',step:'探测异常：'+(err&&err.message||err)});}
 })()`;
 function stopAuto(){if(autoTimer){clearInterval(autoTimer);autoTimer=null;}}
@@ -241,6 +240,7 @@ function startAuto(force){
     if(res.state==='in-canvas'){autoDone=true;stopAuto();setMask(false);
       tip.innerHTML='已进入<b>原画布</b>：原节点、真生成。点「本地画布」可切回本地版。';}
     else if(res.state==='login'){setMask(false);tip.innerHTML='请先<b>登录你的 Muse 账号</b>（只登录一次，保持登录），登录成功后自动进入画布，不用自己找。';}
+    else if(res.state==='stuck'){stopAuto();setMask(false);tip.innerHTML='自动进入已停下（不乱点）：请手动点左侧栏<b>四宫格空间入口</b>，再点空间 <b>「Muse画布大王」</b>；或点上方「自动进画布」重试。';}
     else{setMask(true,'正在自动打开空间「Muse画布大王」，不用自己找。（剩余'+left+'秒）',res.step);}
   };
   tick();autoTimer=setInterval(tick,1400);
