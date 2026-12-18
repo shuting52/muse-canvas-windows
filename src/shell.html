@@ -1,0 +1,36 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<title>Muse画布大王</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:"Microsoft YaHei",sans-serif;background:#0b0e14;color:#e8ecf4;display:flex;flex-direction:column;height:100vh}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#121826;border-bottom:1px solid #26314a;flex-wrap:wrap}
+button{background:#1c2740;color:#e8ecf4;border:1px solid #33456e;border-radius:8px;padding:6px 14px;cursor:pointer;font-size:14px}
+button.on{background:#e5488c;border-color:#e5488c;color:#fff;font-weight:700}
+#tip{font-size:13px;color:#aeb9cf}
+#tip b{color:#ffd166}
+webview,iframe{flex:1;width:100%;border:0}
+.hidden{display:none}
+</style></head><body>
+<div id="bar">
+  <button id="btnReal" class="on">原画布（真生成）</button>
+  <button id="btnLocal">本地版（不生成）</button>
+  <button id="btnBack">← 后退</button>
+  <button id="btnFwd">前进 →</button>
+  <button id="btnReload">刷新</button>
+  <span id="tip">首次使用：先<b>登录你的 Muse 账号</b>，然后在左侧栏 / Library 里打开空间 <b>「Muse画布大王」</b>，就是你的原画布（38个节点、真生成）。登录一次后关掉重开保持登录。</span>
+</div>
+<webview id="wv" src="https://muse.ai" partition="persist:muse-canvas" allowpopups></webview>
+<iframe id="local" class="hidden" src="index.html"></iframe>
+<script>
+const wv=document.getElementById('wv'),local=document.getElementById('local');
+const bR=document.getElementById('btnReal'),bL=document.getElementById('btnLocal'),tip=document.getElementById('tip');
+function show(real){
+  wv.classList.toggle('hidden',!real);local.classList.toggle('hidden',real);
+  bR.classList.toggle('on',real);bL.classList.toggle('on',!real);
+  tip.innerHTML=real?'首次使用：先<b>登录你的 Muse 账号</b>，然后在左侧栏 / Library 里打开空间 <b>「Muse画布大王」</b>，就是你的原画布（真生成）。登录一次后保持登录。'
+    :'这是<b>离线本地版</b>：只有本地示例和本地节点，<b>不能真生成</b>，也不是你的原画布。要原内容点左边「原画布（真生成）」。';
+}
+bR.onclick=()=>show(true);bL.onclick=()=>show(false);
+document.getElementById('btnBack').onclick=()=>{if(wv.canGoBack())wv.goBack()};
+document.getElementById('btnFwd').onclick=()=>{if(wv.canGoForward())wv.goForward()};
+document.getElementById('btnReload').onclick=()=>wv.reload();
+</script></body></html>

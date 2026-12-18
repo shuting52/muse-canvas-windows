@@ -28,10 +28,10 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.1.0
-          name: Muse画布大王 Windows v0.1.0
+          tag_name: v0.2.0
+          name: Muse画布大王 Windows v0.2.0
           body: |
             Muse画布大王 Windows 桌面版（便携版，下载双击运行，无需安装）。
             未签名，Windows SmartScreen 可能提示，点「更多信息 → 仍要运行」。
-            生成接口待接入卡密 API，不会假生成。
+            默认打开 Muse 网页端，登录自己账号后在左侧栏/Library 打开空间「Muse画布大王」即原画布真生成；本地版为离线示例不生成。
           files: dist/MuseCanvasWindows.exe
