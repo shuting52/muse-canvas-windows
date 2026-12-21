@@ -28,10 +28,10 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.8.2
-          name: Muse无限画布 Windows v0.8.2
+          tag_name: v0.8.3
+          name: Muse无限画布 Windows v0.8.3
           body: |
-            Muse无限画布 Windows 桌面版 v0.8.2（便携版，下载双击运行，无需安装）。
+            Muse无限画布 Windows 桌面版 v0.8.3（便携版，下载双击运行，无需安装）。
             未签名，Windows SmartScreen 可能提示，点「更多信息 → 仍要运行」。
-            本版与原画布空间一模一样：打开后登录自己的 Muse 账号（只登录一次，保持登录），自动进入空间「Muse无限画布」，原功能、原节点、真生成。不再有本地画布壳子、不再过卡密门。
+            本版与原画布空间一模一样：打开后登录自己的 Muse 账号（只登录一次，保持登录），自动进入空间「Muse无限画布」，原功能、原节点、真生成。同步空间画布最新功能：一键整理后自动编组、编组锁定防误触、点节点打开详情（进入原空间即与空间一模一样）。不再有本地画布壳子、不再过卡密门。
           files: dist/MuseCanvasWindows.exe
